@@ -1,10 +1,11 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Ambulance as AmbulanceIcon,
   BrainCircuit,
   Building2,
   CheckCircle2,
   Clock,
+  Loader2,
   MessageSquarePlus,
   Search,
   Trash2,
@@ -60,8 +61,13 @@ export const IncidentsView: React.FC<IncidentsViewProps> = ({
 
   const [ambRecs, setAmbRecs] = useState<AmbulanceRecommendation[] | null>(null);
   const [hospRecs, setHospRecs] = useState<HospitalSuggestion[] | null>(null);
+  const [loadingAmbRecs, setLoadingAmbRecs] = useState(false);
+  const [assigningAmbulanceId, setAssigningAmbulanceId] = useState<number | null>(null);
+  const [updatingStatus, setUpdatingStatus] = useState<IncidentStatus | null>(null);
   const [closureNotes, setClosureNotes] = useState('');
   const [noteText, setNoteText] = useState('');
+  const ambRecsRef = useRef<HTMLDivElement | null>(null);
+  const drawerBodyRef = useRef<HTMLDivElement | null>(null);
 
   const loadList = async () => {
     setLoading(true);
@@ -132,14 +138,51 @@ export const IncidentsView: React.FC<IncidentsViewProps> = ({
 
   const handleLoadAmbulanceRecs = async () => {
     if (!detail) return;
+    setLoadingAmbRecs(true);
     setActionBusy(true);
     setActionError(null);
+    setActionSuccess(null);
     try {
       const recs = await api.getAmbulanceRecommendations(detail.id);
       setAmbRecs(recs);
+      setTimeout(() => {
+        ambRecsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }, 60);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Failed to rank ambulances.');
     } finally {
+      setLoadingAmbRecs(false);
+      setActionBusy(false);
+    }
+  };
+
+  const handleAssignAmbulance = async (rec: AmbulanceRecommendation) => {
+    if (!detail) return;
+    const ambulanceId = rec.ambulance?.id;
+    if (!ambulanceId || typeof ambulanceId !== 'number') {
+      setActionError('Selected ambulance record is missing a valid ID.');
+      return;
+    }
+    setAssigningAmbulanceId(ambulanceId);
+    setActionBusy(true);
+    setActionError(null);
+    setActionSuccess(null);
+    try {
+      const updated = await api.assignAmbulance(detail.id, ambulanceId);
+      setDetail(updated);
+      setAmbRecs(null);
+      setActionSuccess(
+        `Assigned ${updated.assigned_ambulance?.code || rec.ambulance.code} (${
+          updated.assigned_ambulance?.status || 'ASSIGNED'
+        }) to ${updated.code} (~${updated.response_eta_min ?? rec.eta_min} min ETA).`
+      );
+      drawerBodyRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+      await loadList();
+      onDataChanged();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Failed to assign ambulance.');
+    } finally {
+      setAssigningAmbulanceId(null);
       setActionBusy(false);
     }
   };
@@ -377,16 +420,33 @@ export const IncidentsView: React.FC<IncidentsViewProps> = ({
             </div>
 
             {/* Drawer Body */}
-            <div className="flex-1 overflow-y-auto scrollbar-thin p-5 space-y-5">
+            <div
+              ref={drawerBodyRef}
+              className="flex-1 overflow-y-auto scrollbar-thin p-5 space-y-5"
+            >
               {detailLoading || !detail ? (
                 <LoadingState label="Loading coordination record..." />
               ) : (
                 <>
-                  {actionError && <ErrorAlert message={actionError} />}
-                  {actionSuccess && (
-                    <div className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-semibold text-emerald-800">
-                      <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-                      {actionSuccess}
+                  {/* Sticky notification banner so feedback is always visible while scrolling */}
+                  {(actionError || actionSuccess) && (
+                    <div className="sticky top-0 z-10">
+                      {actionError && <ErrorAlert message={actionError} />}
+                      {actionSuccess && (
+                        <div className="flex items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-semibold text-emerald-800 shadow-sm">
+                          <div className="flex items-center gap-2">
+                            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+                            <span>{actionSuccess}</span>
+                          </div>
+                          <button
+                            onClick={() => setActionSuccess(null)}
+                            className="text-emerald-600 hover:text-emerald-900"
+                            aria-label="Dismiss notification"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      )}
                     </div>
                   )}
 
@@ -511,8 +571,12 @@ export const IncidentsView: React.FC<IncidentsViewProps> = ({
                           onClick={handleLoadAmbulanceRecs}
                           className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-60"
                         >
-                          <AmbulanceIcon className="h-3.5 w-3.5" />
-                          Assign Ambulance
+                          {loadingAmbRecs ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <AmbulanceIcon className="h-3.5 w-3.5" />
+                          )}
+                          {detail.assigned_ambulance ? 'Reassign Ambulance' : 'Assign Ambulance'}
                         </button>
                         <button
                           disabled={actionBusy}
@@ -529,37 +593,77 @@ export const IncidentsView: React.FC<IncidentsViewProps> = ({
                         <span className="text-[11px] font-semibold text-slate-500">
                           Track Status:
                         </span>
-                        {(['EN_ROUTE', 'ON_SCENE', 'TRANSPORTING'] as IncidentStatus[]).map((st) => (
-                          <button
-                            key={st}
-                            disabled={actionBusy || detail.status === st}
-                            onClick={() =>
-                              runAction(
-                                () =>
-                                  api.updateIncidentStatus(
-                                    detail.id,
-                                    st,
-                                    `Operator updated simulated status to ${st.replace('_', ' ')}.`
-                                  ),
-                                `Status updated to ${st.replace('_', ' ')}.`
-                              )
-                            }
-                            className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
-                              detail.status === st
-                                ? 'border-navy-900 bg-navy-900 text-white'
-                                : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
-                            }`}
-                          >
-                            {st.replace('_', ' ')}
-                          </button>
-                        ))}
+                        {(['EN_ROUTE', 'ON_SCENE', 'TRANSPORTING'] as IncidentStatus[]).map((st) => {
+                          const trackOrder: Partial<Record<IncidentStatus, number>> = {
+                            EN_ROUTE: 1,
+                            ON_SCENE: 2,
+                            TRANSPORTING: 3,
+                          };
+                          const currentOrder = trackOrder[detail.status] ?? 0;
+                          const targetOrder = trackOrder[st] ?? 0;
+                          const isCurrent = detail.status === st;
+                          const isBackward = currentOrder > 0 && targetOrder < currentOrder;
+                          const isUpdatingThis = updatingStatus === st;
+                          const isDisabled = actionBusy || isCurrent || isBackward;
+                          const isValidForward =
+                            st === 'TRANSPORTING'
+                              ? detail.status === 'EN_ROUTE' || detail.status === 'ON_SCENE'
+                              : !isBackward && !isCurrent;
+
+                          return (
+                            <button
+                              key={st}
+                              disabled={isDisabled || !isValidForward}
+                              title={
+                                isCurrent
+                                  ? 'Current status'
+                                  : isBackward
+                                  ? 'Backward status transition not allowed'
+                                  : !isValidForward
+                                  ? 'Complete earlier tracking step first'
+                                  : `Transition to ${st.replace('_', ' ')}`
+                              }
+                              onClick={async () => {
+                                setUpdatingStatus(st);
+                                try {
+                                  await runAction(
+                                    () =>
+                                      api.updateIncidentStatus(
+                                        detail.id,
+                                        st,
+                                        `Operator updated simulated status to ${st.replace('_', ' ')}.`
+                                      ),
+                                    `Status updated to ${st.replace('_', ' ')}.`
+                                  );
+                                } finally {
+                                  setUpdatingStatus(null);
+                                }
+                              }}
+                              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                                isCurrent
+                                  ? 'border-navy-900 bg-navy-900 text-white'
+                                  : isDisabled || !isValidForward
+                                  ? 'cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400'
+                                  : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
+                              }`}
+                            >
+                              {isUpdatingThis && <Loader2 className="h-3 w-3 animate-spin" />}
+                              {st.replace('_', ' ')}
+                            </button>
+                          );
+                        })}
                       </div>
 
                       {/* Ambulance recommendation picker */}
                       {ambRecs && (
-                        <div className="rounded-lg border border-blue-200 bg-white p-3 space-y-2">
+                        <div
+                          ref={ambRecsRef}
+                          className="rounded-lg border border-blue-200 bg-white p-3 space-y-2"
+                        >
                           <div className="flex items-center justify-between text-xs font-bold text-blue-900">
-                            <span>Ranked Available Simulated Ambulances</span>
+                            <span>
+                              Ranked Available Simulated Ambulances ({ambRecs.length})
+                            </span>
                             <button
                               onClick={() => setAmbRecs(null)}
                               className="text-slate-400 hover:text-slate-600"
@@ -572,39 +676,48 @@ export const IncidentsView: React.FC<IncidentsViewProps> = ({
                               No ambulances currently marked AVAILABLE.
                             </p>
                           ) : (
-                            ambRecs.map((rec) => (
-                              <div
-                                key={rec.ambulance.id}
-                                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 p-2.5 text-xs"
-                              >
-                                <div>
-                                  <div className="flex items-center gap-2 font-semibold text-slate-900">
-                                    <span className="font-mono text-blue-700">
-                                      {rec.ambulance.code}
-                                    </span>
-                                    {rec.ambulance.callsign}
-                                    <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px]">
-                                      {rec.ambulance.unit_type}
-                                    </span>
+                            <>
+                              <p className="text-[11px] text-blue-700">
+                                Select a unit below and click <strong>Confirm Assign</strong> to
+                                complete the assignment.
+                              </p>
+                              {ambRecs.map((rec) => {
+                                const isAssigning = assigningAmbulanceId === rec.ambulance.id;
+                                return (
+                                  <div
+                                    key={rec.ambulance.id}
+                                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 p-2.5 text-xs"
+                                  >
+                                    <div>
+                                      <div className="flex items-center gap-2 font-semibold text-slate-900">
+                                        <span className="font-mono text-blue-700">
+                                          {rec.ambulance.code}
+                                        </span>
+                                        {rec.ambulance.callsign}
+                                        <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px]">
+                                          {rec.ambulance.unit_type}
+                                        </span>
+                                      </div>
+                                      <div className="mt-0.5 text-[11px] text-slate-500">
+                                        {rec.reasons.join(' · ')}
+                                      </div>
+                                    </div>
+                                    <button
+                                      disabled={actionBusy}
+                                      onClick={() => handleAssignAmbulance(rec)}
+                                      className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-blue-700 disabled:opacity-60"
+                                    >
+                                      {isAssigning && (
+                                        <Loader2 className="h-3 w-3 animate-spin" />
+                                      )}
+                                      {isAssigning
+                                        ? 'Assigning...'
+                                        : `Confirm Assign (Match ${rec.match_score})`}
+                                    </button>
                                   </div>
-                                  <div className="mt-0.5 text-[11px] text-slate-500">
-                                    {rec.reasons.join(' · ')}
-                                  </div>
-                                </div>
-                                <button
-                                  disabled={actionBusy}
-                                  onClick={() =>
-                                    runAction(
-                                      () => api.assignAmbulance(detail.id, rec.ambulance.id),
-                                      `Assigned simulated unit ${rec.ambulance.code} (~${rec.eta_min} min ETA).`
-                                    )
-                                  }
-                                  className="rounded-lg bg-blue-600 px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-blue-700"
-                                >
-                                  Assign (Match {rec.match_score})
-                                </button>
-                              </div>
-                            ))
+                                );
+                              })}
+                            </>
                           )}
                         </div>
                       )}
@@ -664,8 +777,13 @@ export const IncidentsView: React.FC<IncidentsViewProps> = ({
                       </div>
                       {detail.assigned_ambulance ? (
                         <div className="mt-1.5">
-                          <div className="font-mono font-bold text-blue-700">
-                            {detail.assigned_ambulance.code} · {detail.assigned_ambulance.unit_type}
+                          <div className="flex flex-wrap items-center gap-1.5 font-mono font-bold text-blue-700">
+                            <span>
+                              {detail.assigned_ambulance.code} · {detail.assigned_ambulance.unit_type}
+                            </span>
+                            <span className="rounded bg-cyan-50 border border-cyan-200 px-1.5 py-0.5 text-[10px] font-semibold text-cyan-800">
+                              {detail.assigned_ambulance.status}
+                            </span>
                           </div>
                           <div className="font-medium text-slate-800">
                             {detail.assigned_ambulance.callsign}

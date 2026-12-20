@@ -34,11 +34,22 @@ from ..services.priority_engine import evaluate_priority
 router = APIRouter(prefix="/api/incidents", tags=["Incidents"])
 
 AMB_STATUS_MAP = {
-    "AMBULANCE_ASSIGNED": "DISPATCHED",
+    "AMBULANCE_ASSIGNED": "ASSIGNED",
     "EN_ROUTE": "DISPATCHED",
     "ON_SCENE": "ON_SCENE",
     "TRANSPORTING": "TRANSPORTING",
     "CLOSED": "AVAILABLE",
+}
+
+ALLOWED_STATUS_TRANSITIONS: dict[str, set[str]] = {
+    "REPORTED": {"ASSESSED", "AMBULANCE_ASSIGNED", "HOSPITAL_SUGGESTED", "EN_ROUTE", "CLOSED"},
+    "ASSESSED": {"AMBULANCE_ASSIGNED", "HOSPITAL_SUGGESTED", "EN_ROUTE", "CLOSED"},
+    "AMBULANCE_ASSIGNED": {"HOSPITAL_SUGGESTED", "EN_ROUTE", "ON_SCENE", "CLOSED"},
+    "HOSPITAL_SUGGESTED": {"EN_ROUTE", "ON_SCENE", "CLOSED"},
+    "EN_ROUTE": {"ON_SCENE", "TRANSPORTING", "CLOSED"},
+    "ON_SCENE": {"TRANSPORTING", "CLOSED"},
+    "TRANSPORTING": {"CLOSED"},
+    "CLOSED": set(),
 }
 
 
@@ -268,19 +279,47 @@ def assign_ambulance(
     inc = _get_incident_or_404(db, incident_id)
     if inc.status == "CLOSED":
         raise HTTPException(status_code=400, detail="Cannot assign an ambulance to a closed incident.")
+
     amb = db.query(Ambulance).filter(Ambulance.id == payload.ambulance_id).first()
     if not amb:
         raise HTTPException(status_code=404, detail=f"Ambulance #{payload.ambulance_id} not found.")
-    if amb.status != "AVAILABLE" and inc.assigned_ambulance_id != amb.id:
+
+    if inc.assigned_ambulance_id == amb.id:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Ambulance {amb.code} is already assigned to {inc.code}.",
+        )
+
+    if amb.status != "AVAILABLE":
         raise HTTPException(
             status_code=409,
             detail=f"Ambulance {amb.code} is currently {amb.status} and not available for assignment.",
         )
 
-    # Release previously assigned ambulance if different
-    if inc.assigned_ambulance and inc.assigned_ambulance.id != amb.id:
-        inc.assigned_ambulance.status = "AVAILABLE"
-        inc.assigned_ambulance.last_updated = datetime.now(timezone.utc)
+    # Extra integrity guard: ensure ambulance is not actively linked to another open incident
+    conflicting_inc = (
+        db.query(Incident)
+        .filter(
+            Incident.assigned_ambulance_id == amb.id,
+            Incident.status != "CLOSED",
+            Incident.id != inc.id,
+        )
+        .first()
+    )
+    if conflicting_inc:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Ambulance {amb.code} is actively linked to open incident {conflicting_inc.code}.",
+        )
+
+    now = datetime.now(timezone.utc)
+    previous_amb = inc.assigned_ambulance
+    is_reassignment = previous_amb is not None and previous_amb.id != amb.id
+
+    # Release previously assigned ambulance if reassigning
+    if is_reassignment and previous_amb is not None:
+        previous_amb.status = "AVAILABLE"
+        previous_amb.last_updated = now
 
     dist = haversine_km(amb.current_lat, amb.current_lng, inc.latitude, inc.longitude)
     eta = estimate_eta_minutes(dist, amb.unit_type)
@@ -288,23 +327,42 @@ def assign_ambulance(
     inc.assigned_ambulance_id = amb.id
     inc.ambulance_distance_km = dist
     inc.response_eta_min = eta
-    amb.status = "DISPATCHED"
-    amb.last_updated = datetime.now(timezone.utc)
+    amb.status = "ASSIGNED"
+    amb.last_updated = now
 
     if inc.status in ("REPORTED", "ASSESSED"):
         inc.status = "AMBULANCE_ASSIGNED"
-    inc.updated_at = datetime.now(timezone.utc)
+    inc.updated_at = now
 
-    log_event(
-        db,
-        inc.id,
-        "AMBULANCE_ASSIGNED",
-        f"Simulated Dispatch: {amb.code}",
-        f"{amb.callsign} ({amb.unit_type}) assigned. Distance {dist:.1f} km, simulated ETA ~{eta} min.",
-        actor=payload.actor,
-    )
+    if is_reassignment and previous_amb is not None:
+        log_event(
+            db,
+            inc.id,
+            "AMBULANCE_REASSIGNED",
+            f"Simulated Reassignment: {previous_amb.code} → {amb.code}",
+            (
+                f"Reassigned {inc.code} from {previous_amb.code} (released to AVAILABLE) to "
+                f"{amb.code} ({amb.callsign}, {amb.unit_type}). "
+                f"Distance {dist:.1f} km, simulated ETA ~{eta} min."
+            ),
+            actor=payload.actor,
+        )
+    else:
+        log_event(
+            db,
+            inc.id,
+            "AMBULANCE_ASSIGNED",
+            f"Simulated Assignment: {amb.code}",
+            f"{amb.callsign} ({amb.unit_type}) assigned to {inc.code}. Distance {dist:.1f} km, simulated ETA ~{eta} min.",
+            actor=payload.actor,
+        )
+
+    db.flush()
     db.commit()
     db.refresh(inc)
+    db.refresh(amb)
+    if is_reassignment and previous_amb is not None:
+        db.refresh(previous_amb)
     return serialize_incident(inc)
 
 
@@ -354,17 +412,41 @@ def update_incident_status(
 ) -> IncidentOut:
     inc = _get_incident_or_404(db, incident_id)
     prev_status = inc.status
+
+    if prev_status == "CLOSED":
+        raise HTTPException(
+            status_code=400,
+            detail=f"Incident {inc.code} is already closed and its status cannot be changed.",
+        )
+
+    if prev_status == payload.status:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Duplicate status update ignored: {inc.code} is already {payload.status.replace('_', ' ')}.",
+        )
+
+    allowed_next = ALLOWED_STATUS_TRANSITIONS.get(prev_status, set())
+    if payload.status not in allowed_next:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"Invalid status transition: {prev_status.replace('_', ' ')} → "
+                f"{payload.status.replace('_', ' ')} is not allowed."
+            ),
+        )
+
+    now = datetime.now(timezone.utc)
     inc.status = payload.status
-    inc.updated_at = datetime.now(timezone.utc)
+    inc.updated_at = now
 
     if payload.status == "CLOSED":
-        inc.closed_at = datetime.now(timezone.utc)
+        inc.closed_at = now
         if payload.note:
             inc.closure_notes = payload.note
 
     if inc.assigned_ambulance and payload.status in AMB_STATUS_MAP:
         inc.assigned_ambulance.status = AMB_STATUS_MAP[payload.status]
-        inc.assigned_ambulance.last_updated = datetime.now(timezone.utc)
+        inc.assigned_ambulance.last_updated = now
 
     log_event(
         db,
@@ -376,6 +458,8 @@ def update_incident_status(
     )
     db.commit()
     db.refresh(inc)
+    if inc.assigned_ambulance:
+        db.refresh(inc.assigned_ambulance)
     return serialize_incident(inc)
 
 

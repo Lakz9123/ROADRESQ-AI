@@ -21,6 +21,7 @@ export type IncidentStatus =
 export type AmbulanceType = 'ALS' | 'BLS' | 'RESCUE';
 export type AmbulanceStatus =
   | 'AVAILABLE'
+  | 'ASSIGNED'
   | 'DISPATCHED'
   | 'ON_SCENE'
   | 'TRANSPORTING'

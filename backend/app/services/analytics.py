@@ -112,7 +112,7 @@ def build_analytics_summary(db: Session) -> dict[str, Any]:
 
     ambulance_status = [
         {"status": st, "label": st.replace("_", " ").title(), "count": amb_status_counts.get(st, 0)}
-        for st in ["AVAILABLE", "DISPATCHED", "ON_SCENE", "TRANSPORTING", "MAINTENANCE"]
+        for st in ["AVAILABLE", "ASSIGNED", "DISPATCHED", "ON_SCENE", "TRANSPORTING", "MAINTENANCE"]
     ]
 
     return {
@@ -128,7 +128,8 @@ def build_analytics_summary(db: Session) -> dict[str, Any]:
             "golden_hour_target_rate": golden_hour_rate,
             "ambulances_total": len(ambulances),
             "ambulances_available": amb_status_counts.get("AVAILABLE", 0),
-            "ambulances_active": amb_status_counts.get("DISPATCHED", 0)
+            "ambulances_active": amb_status_counts.get("ASSIGNED", 0)
+            + amb_status_counts.get("DISPATCHED", 0)
             + amb_status_counts.get("ON_SCENE", 0)
             + amb_status_counts.get("TRANSPORTING", 0),
             "hospitals_total": len(hospitals),

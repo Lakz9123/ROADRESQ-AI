@@ -113,7 +113,7 @@ export const AmbulancesView: React.FC<AmbulancesViewProps> = ({
 
   const available = units.filter((u) => u.status === 'AVAILABLE').length;
   const deployed = units.filter((u) =>
-    ['DISPATCHED', 'ON_SCENE', 'TRANSPORTING'].includes(u.status)
+    ['ASSIGNED', 'DISPATCHED', 'ON_SCENE', 'TRANSPORTING'].includes(u.status)
   ).length;
   const maintenance = units.filter((u) => u.status === 'MAINTENANCE').length;
 
@@ -158,6 +158,7 @@ export const AmbulancesView: React.FC<AmbulancesViewProps> = ({
           >
             <option value="ALL">All Statuses</option>
             <option value="AVAILABLE">Available</option>
+            <option value="ASSIGNED">Assigned</option>
             <option value="DISPATCHED">Dispatched</option>
             <option value="ON_SCENE">On Scene</option>
             <option value="TRANSPORTING">Transporting</option>

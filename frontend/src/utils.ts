@@ -73,6 +73,7 @@ export const STATUS_META: Record<IncidentStatus, { label: string; badge: string;
 
 export const AMBULANCE_STATUS_META: Record<AmbulanceStatus, { label: string; badge: string; color: string }> = {
   AVAILABLE: { label: 'Available', badge: 'bg-emerald-50 text-emerald-700 border-emerald-200', color: '#059669' },
+  ASSIGNED: { label: 'Assigned', badge: 'bg-cyan-50 text-cyan-700 border-cyan-200', color: '#0891B2' },
   DISPATCHED: { label: 'Dispatched', badge: 'bg-blue-50 text-blue-700 border-blue-200', color: '#2563EB' },
   ON_SCENE: { label: 'On Scene', badge: 'bg-orange-50 text-orange-700 border-orange-200', color: '#EA580C' },
   TRANSPORTING: { label: 'Transporting', badge: 'bg-indigo-50 text-indigo-700 border-indigo-200', color: '#4F46E5' },

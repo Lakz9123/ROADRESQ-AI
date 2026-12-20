@@ -19,7 +19,7 @@ IncidentStatus = Literal[
     "CLOSED",
 ]
 AmbulanceType = Literal["ALS", "BLS", "RESCUE"]
-AmbulanceStatus = Literal["AVAILABLE", "DISPATCHED", "ON_SCENE", "TRANSPORTING", "MAINTENANCE"]
+AmbulanceStatus = Literal["AVAILABLE", "ASSIGNED", "DISPATCHED", "ON_SCENE", "TRANSPORTING", "MAINTENANCE"]
 HospitalTier = Literal["LEVEL_1_TRAUMA", "LEVEL_2_TRAUMA", "EMERGENCY_CARE"]
 BloodBankStatus = Literal["ADEQUATE", "LOW", "CRITICAL"]
 
