@@ -24,6 +24,7 @@ export const FirstResponderView: React.FC<{ refreshToken: number }> = ({ refresh
   const [checkedSteps, setCheckedSteps] = useState<string[]>([]);
   const [selectedIncId, setSelectedIncId] = useState<string>('');
   const [customLocation, setCustomLocation] = useState('');
+  const [carriageway, setCarriageway] = useState('');
   const [customInjured, setCustomInjured] = useState('2');
   const [customHazards, setCustomHazards] = useState('No visible fire');
   const [copied, setCopied] = useState(false);
@@ -50,9 +51,12 @@ export const FirstResponderView: React.FC<{ refreshToken: number }> = ({ refresh
   };
 
   const chosen = incidents.find((i) => String(i.id) === selectedIncId);
-  const scriptLocation = chosen
+  const baseLocation = chosen
     ? `${chosen.location_name} (approx GPS: ${chosen.latitude.toFixed(4)}, ${chosen.longitude.toFixed(4)})`
     : customLocation || '[State exact street, landmark, or highway km marker]';
+  const scriptLocation = carriageway.trim()
+    ? `${baseLocation} — ${carriageway.trim()}`
+    : baseLocation;
   const scriptInjured = chosen
     ? `${chosen.injured_count} injured (${chosen.critical_count} appearing critical)`
     : `${customInjured} person(s) appear injured`;
@@ -238,6 +242,18 @@ export const FirstResponderView: React.FC<{ refreshToken: number }> = ({ refresh
                     </option>
                   ))}
                 </select>
+              </div>
+
+              <div>
+                <label className="mb-1 block font-semibold text-slate-700">
+                  Carriageway / Direction of Travel (Optional)
+                </label>
+                <input
+                  value={carriageway}
+                  onChange={(e) => setCarriageway(e.target.value)}
+                  placeholder="e.g., Northbound lane towards Guindy"
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2"
+                />
               </div>
 
               {!selectedIncId && (

@@ -151,9 +151,9 @@ def build_analytics_summary(db: Session) -> dict[str, Any]:
     }
 
 
-def generate_incidents_csv(db: Session) -> str:
+def generate_incidents_csv(db: Session) -> bytes:
     incidents = db.query(Incident).order_by(Incident.reported_at.desc()).all()
-    buf = io.StringIO()
+    buf = io.StringIO(newline="")
     writer = csv.writer(buf)
     writer.writerow(
         [
@@ -214,4 +214,4 @@ def generate_incidents_csv(db: Session) -> str:
                 "FICTIONAL SIMULATION RECORD",
             ]
         )
-    return buf.getvalue()
+    return buf.getvalue().encode("utf-8-sig")

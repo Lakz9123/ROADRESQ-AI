@@ -827,6 +827,14 @@ export const IncidentsView: React.FC<IncidentsViewProps> = ({
                       <h3 className="text-xs font-bold uppercase tracking-wide text-slate-700">
                         Explainable Priority Factors ({detail.priority_score}/100)
                       </h3>
+                      <p className="mt-1 text-[11px] leading-relaxed text-slate-500">
+                        Reported Severity ({detail.severity_reported}) is the initial severity
+                        entered by the reporter. Final priority is calculated using 10 weighted risk
+                        factors, including casualties, hazards, critical victims, and road
+                        environment—so a HIGH reported severity can still produce P3 when the
+                        combined score and applicable override conditions do not reach a higher
+                        priority.
+                      </p>
                       <div className="mt-2.5 space-y-1.5">
                         {detail.priority_reasons
                           .filter((f) => f.triggered)

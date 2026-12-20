@@ -327,12 +327,13 @@ def assign_ambulance(
     inc.assigned_ambulance_id = amb.id
     inc.ambulance_distance_km = dist
     inc.response_eta_min = eta
-    amb.status = "ASSIGNED"
-    amb.last_updated = now
 
     if inc.status in ("REPORTED", "ASSESSED"):
         inc.status = "AMBULANCE_ASSIGNED"
     inc.updated_at = now
+
+    amb.status = AMB_STATUS_MAP.get(inc.status, "ASSIGNED")
+    amb.last_updated = now
 
     if is_reassignment and previous_amb is not None:
         log_event(

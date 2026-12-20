@@ -54,6 +54,7 @@ export const AnalyticsView: React.FC<{ refreshToken: number }> = ({ refreshToken
   if (!data) return null;
 
   const { kpis } = data;
+  const totalP1Count = data.by_priority.find((p) => p.level === 'P1_CRITICAL')?.count;
 
   return (
     <div className="space-y-5">
@@ -97,9 +98,13 @@ export const AnalyticsView: React.FC<{ refreshToken: number }> = ({ refreshToken
           tone="navy"
         />
         <KpiCard
-          label="P1 Critical Cases"
+          label="Active P1 Critical"
           value={kpis.p1_critical_active}
-          subtext={`${kpis.total_injured} total injured (sim)`}
+          subtext={
+            totalP1Count !== undefined
+              ? `${totalP1Count} total P1 (active + closed)`
+              : 'Active P1 critical incidents'
+          }
           icon={ShieldAlert}
           tone="red"
         />
@@ -147,7 +152,7 @@ export const AnalyticsView: React.FC<{ refreshToken: number }> = ({ refreshToken
         {/* Priority Distribution */}
         <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-card">
           <h3 className="text-sm font-bold text-slate-900">Risk Priority Distribution</h3>
-          <p className="text-[11px] text-slate-500">Explainable rule-engine tiering breakdown</p>
+          <p className="text-[11px] text-slate-500">All incidents (active + closed)</p>
           <div className="mt-3 h-[260px]">
             <ResponsiveContainer width="100%" height="100%">
               <PieChart>

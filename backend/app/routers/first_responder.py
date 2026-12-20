@@ -18,25 +18,25 @@ def get_first_responder_protocols() -> dict[str, Any]:
             {
                 "number": "112",
                 "name": "National Emergency Response Support System (ERSS)",
-                "description": "Single pan-India emergency number for police, fire, and ambulance dispatch.",
+                "description": "India's national emergency number for police, fire, and ambulance dispatch.",
                 "priority": "PRIMARY",
             },
             {
                 "number": "108",
                 "name": "Emergency Ambulance Service",
-                "description": "Dedicated free emergency medical response ambulance helpline in most Indian states.",
+                "description": "Emergency medical response ambulance helpline; service availability and implementation vary by state/UT.",
                 "priority": "HIGH",
             },
             {
                 "number": "1033",
                 "name": "National Highway Helpline (NHAI)",
-                "description": "24×7 assistance for crashes, breakdowns, and hazards on National Highways.",
+                "description": "National Highway incident helpline for crashes, breakdowns, and hazards on National Highways.",
                 "priority": "HIGH",
             },
             {
                 "number": "1073",
                 "name": "Road Accident Emergency Service",
-                "description": "Dedicated traffic police / road accident emergency helpline in supported cities.",
+                "description": "Traffic police / road accident emergency helpline; availability varies by locality and does not have guaranteed nationwide coverage.",
                 "priority": "STANDARD",
             },
         ],
@@ -117,11 +117,13 @@ def get_first_responder_protocols() -> dict[str, Any]:
             },
         ],
         "good_samaritan_note": {
-            "title": "India Good Samaritan Protection (MoRTH / Motor Vehicles Act)",
+            "title": "India Good Samaritan Protection (Motor Vehicles Act, 1988)",
             "summary": (
-                "Under Section 134A of the Motor Vehicles (Amendment) Act, 2019, a Good Samaritan who assists "
-                "a road crash victim in good faith is protected from civil or criminal liability for accidental "
-                "harm and cannot be compelled to disclose personal identity at hospitals."
+                "Under Section 134A of the Motor Vehicles Act, 1988 (inserted by the 2019 Amendment) "
+                "and the Central Government's 2020 Good Samaritan Rules, a Good Samaritan who assists "
+                "a road accident victim in good faith is provided statutory protection against civil or "
+                "criminal liability for accidental injury or death, subject to the conditions and "
+                "procedures set out in the Act and Rules."
             ),
         },
     }

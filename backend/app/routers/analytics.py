@@ -22,10 +22,10 @@ def analytics_summary(db: Session = Depends(get_db)) -> dict[str, Any]:
 
 @router.get("/api/analytics/export-csv")
 def export_csv(db: Session = Depends(get_db)) -> Response:
-    csv_content = generate_incidents_csv(db)
+    csv_bytes = generate_incidents_csv(db)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M")
     return Response(
-        content=csv_content,
+        content=csv_bytes,
         media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": f'attachment; filename="roadresq_incidents_simulated_{stamp}.csv"'},
     )

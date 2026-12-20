@@ -171,6 +171,70 @@ class TestAmbulanceAssignmentWorkflow(unittest.TestCase):
         )
         self.assertEqual(r_maint.status_code, 409, r_maint.text)
 
+    def test_03_reassignment_syncs_ambulance_status_with_incident_stage(self) -> None:
+        inc = self._create_test_incident("Stage-Synced Reassignment Test")
+        inc_id = inc["id"]
+        self.assertEqual(inc["status"], "ASSESSED")
+
+        ambs = [a for a in self.client.get("/api/ambulances").json() if a["status"] == "AVAILABLE"]
+        self.assertGreaterEqual(len(ambs), 2)
+        amb_a, amb_b = ambs[0], ambs[1]
+
+        # 1. ASSESSED -> assigns ambulance as ASSIGNED and moves incident to AMBULANCE_ASSIGNED
+        r_assessed = self.client.post(
+            f"/api/incidents/{inc_id}/assign-ambulance",
+            json={"ambulance_id": amb_a["id"], "actor": "QA Dispatcher"},
+        )
+        self.assertEqual(r_assessed.status_code, 200, r_assessed.text)
+        self.assertEqual(r_assessed.json()["status"], "AMBULANCE_ASSIGNED")
+        self.assertEqual(r_assessed.json()["assigned_ambulance"]["status"], "ASSIGNED")
+
+        # 2. Advance to EN_ROUTE, then reassign to amb_b -> amb_b should be DISPATCHED, amb_a AVAILABLE
+        s1 = self.client.post(f"/api/incidents/{inc_id}/status", json={"status": "EN_ROUTE"})
+        self.assertEqual(s1.status_code, 200, s1.text)
+        r_en_route = self.client.post(
+            f"/api/incidents/{inc_id}/assign-ambulance",
+            json={"ambulance_id": amb_b["id"], "actor": "QA Supervisor"},
+        )
+        self.assertEqual(r_en_route.status_code, 200, r_en_route.text)
+        self.assertEqual(r_en_route.json()["status"], "EN_ROUTE")
+        self.assertEqual(r_en_route.json()["assigned_ambulance"]["id"], amb_b["id"])
+        self.assertEqual(r_en_route.json()["assigned_ambulance"]["status"], "DISPATCHED")
+
+        # 3. Advance to ON_SCENE, then reassign to amb_a -> amb_a should be ON_SCENE, amb_b AVAILABLE
+        s2 = self.client.post(f"/api/incidents/{inc_id}/status", json={"status": "ON_SCENE"})
+        self.assertEqual(s2.status_code, 200, s2.text)
+        r_on_scene = self.client.post(
+            f"/api/incidents/{inc_id}/assign-ambulance",
+            json={"ambulance_id": amb_a["id"], "actor": "QA Supervisor"},
+        )
+        self.assertEqual(r_on_scene.status_code, 200, r_on_scene.text)
+        self.assertEqual(r_on_scene.json()["status"], "ON_SCENE")
+        self.assertEqual(r_on_scene.json()["assigned_ambulance"]["id"], amb_a["id"])
+        self.assertEqual(r_on_scene.json()["assigned_ambulance"]["status"], "ON_SCENE")
+
+        # 4. Advance to TRANSPORTING, then reassign to amb_b -> amb_b should be TRANSPORTING, amb_a AVAILABLE
+        s3 = self.client.post(f"/api/incidents/{inc_id}/status", json={"status": "TRANSPORTING"})
+        self.assertEqual(s3.status_code, 200, s3.text)
+        r_transport = self.client.post(
+            f"/api/incidents/{inc_id}/assign-ambulance",
+            json={"ambulance_id": amb_b["id"], "actor": "QA Supervisor"},
+        )
+        self.assertEqual(r_transport.status_code, 200, r_transport.text)
+        d_transport = r_transport.json()
+        self.assertEqual(d_transport["status"], "TRANSPORTING")
+        self.assertEqual(d_transport["assigned_ambulance"]["id"], amb_b["id"])
+        self.assertEqual(d_transport["assigned_ambulance"]["status"], "TRANSPORTING")
+
+        # Verify previous ambulance is released to AVAILABLE and current is TRANSPORTING
+        all_ambs = {a["id"]: a for a in self.client.get("/api/ambulances").json()}
+        self.assertEqual(all_ambs[amb_a["id"]]["status"], "AVAILABLE")
+        self.assertEqual(all_ambs[amb_b["id"]]["status"], "TRANSPORTING")
+
+        # Verify reassignment audit events are preserved
+        reassign_events = [e for e in d_transport["events"] if e["event_type"] == "AMBULANCE_REASSIGNED"]
+        self.assertEqual(len(reassign_events), 3)
+
 
 if __name__ == "__main__":
     unittest.main()
